@@ -213,8 +213,19 @@ function toast(m,undo){clearTimeout(tt);const e=$("#toast");e.textContent="";con
 // The installed app: save every file on the phone once, then it opens with no connection.
 if(!window.claude?.use&&"serviceWorker"in navigator&&isSecureContext){
   navigator.storage?.persist?.().catch(()=>{});
-  const fresh=!navigator.serviceWorker.controller;let done=!fresh;setTimeout(()=>done||toast("Saving the app on this phone. Keep it open and stay on Wi-Fi."),800);
-  navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{done=true;if(fresh)toast("Ready. The app now works offline.")}).catch(()=>{done=true;toast("Could not save the app for offline use. Open it again on Wi-Fi.")})}
+  const LIB="lib-4be22c3915",BIG={"lib/cut.js": 1516, "lib/cut0.bin": 15000000, "lib/cut1.bin": 15000000, "lib/cut2.bin": 14173029, "lib/ort.js": 77024, "lib/ort.wasm": 14848852},total=Object.values(BIG).reduce((a,b)=>a+b,0);let saving=false;
+  const saveAll=async()=>{if(saving)return;saving=true;let c,left=[];
+    try{const reg=await navigator.serviceWorker.register("sw.js"),w=reg.installing||reg.waiting;
+      if(!reg.active)await new Promise((ok,no)=>{if(!w)return ok();const s=()=>w.state==="activated"?ok():w.state==="redundant"?no(new Error("the app itself")):0;w.addEventListener("statechange",s);s();setTimeout(()=>no(new Error("the app itself")),60000)});
+      c=await caches.open(LIB);for(const f of Object.keys(BIG))if(!await c.match(f))left.push(f);
+      if(left.length){let got=total-left.reduce((n,f)=>n+BIG[f],0);
+        for(const f of left){toast("Saving for offline use: "+Math.round(got/total*100)+"%. Keep this open on Wi-Fi.");
+          let ok=false;for(let t=0;t<3&&!ok;t++)try{const r=await fetch(f,{cache:"no-store"});if(!r.ok)throw new Error(r.status);const bl=await r.blob();if(bl.size!==BIG[f])throw new Error("size");await c.put(f,new Response(bl,{headers:{"Content-Type":f.endsWith(".wasm")?"application/wasm":f.endsWith(".js")?"text/javascript":"application/octet-stream"}}));ok=true}catch(e){if(t===2)throw e}
+          got+=BIG[f]}
+        toast("Ready. The app now works offline.")}
+    }catch(e){toast(c?"Your list works offline, but photo background removal is not saved yet. Open the app again on Wi-Fi.":"Could not save the app for offline use. Open it again on Wi-Fi.")}
+    saving=false};
+  setTimeout(saveAll,400);addEventListener("online",saveAll)}
 const sel=(id,l,v)=>`<select id="${id}">${l.map(o=>`<option value="${esc(o[0])}" ${o[0]===v?"selected":""}>${esc(o[1])}</option>`).join("")}</select>`;
 const say=n=>n+(n===1?" item":" items");
 function bar(){const b=$("#bar"),n=picked.size;b.hidden=!edit;if(!edit)return;const st=[...picked].some(i=>item(i)?.status);b.innerHTML=`<p>${n?say(n)+" selected":"Tap the items you want to change"}</p><div>${[["bought","Bought"],["pass","Tinkering"],...(st?[["back","Back to list"]]:[]),["move","Category"],["edit","Edit details"],["rm","Remove"]].map(a=>`<button data-many="${a[0]}" ${!n||(a[0]==="edit"&&n!==1)?"disabled":""}>${a[1]}</button>`).join("")}</div>`}

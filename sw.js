@@ -1,4 +1,4 @@
-const NAME="souk-096f5e727b",FILES=["app.webmanifest", "fonts/cormorant.woff2", "fonts/mono.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "./", "lib/cut.js", "lib/cut0.bin", "lib/cut1.bin", "lib/cut2.bin", "lib/ort.js", "lib/ort.wasm"];
-self.addEventListener("install",e=>e.waitUntil((async()=>{const c=await caches.open(NAME);for(let i=0;i<FILES.length;i+=8)await c.addAll(FILES.slice(i,i+8).map(u=>new Request(u,{cache:"no-cache"})));await self.skipWaiting()})()));
-self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("souk-")&&k!==NAME)await caches.delete(k);await self.clients.claim()})()));
-self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin)return;e.respondWith((async()=>{const c=await caches.open(NAME);return await c.match(e.request.mode==="navigate"?"./":e.request,{ignoreSearch:true})||fetch(e.request)})())});
+const CORE="core-f5b40154c7",LIB="lib-4be22c3915",FILES=["app.webmanifest", "fonts/cormorant.woff2", "fonts/mono.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "./"];
+self.addEventListener("install",e=>e.waitUntil(caches.open(CORE).then(c=>c.addAll(FILES.map(u=>new Request(u,{cache:"reload"})))).then(()=>self.skipWaiting())));
+self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==CORE&&k!==LIB)await caches.delete(k);await self.clients.claim()})()));
+self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||e.request.cache==="no-store"||u.origin!==location.origin)return;e.respondWith((async()=>await caches.match(e.request.mode==="navigate"?"./":e.request,{ignoreSearch:true})||fetch(e.request))())});
