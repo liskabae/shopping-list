@@ -73,7 +73,7 @@ label{font-size:13px;color:var(--mid);display:block}input,select,textarea{displa
 #crop{position:fixed;inset:0;z-index:11;background:var(--bg);display:flex;flex-direction:column;padding:calc(14px + var(--sh)) 16px calc(16px + var(--sb))}#crop .stage{flex:1;min-height:0;position:relative;margin:18px 10px;display:grid;place-items:center}#crop .fr{position:relative;touch-action:none;line-height:0}#crop .fr>img{display:block;user-select:none;-webkit-user-drag:none;pointer-events:none}
 #box{position:absolute;border:2px solid var(--ink);box-shadow:0 0 0 2000px #faf7efcc;touch-action:none;cursor:move}#crop .fr{overflow:visible}#crop .stage{overflow:hidden}#box i{position:absolute;width:48px;height:48px;touch-action:none}#box i::after{content:"";position:absolute;inset:14px;border-radius:50%;background:var(--blue);border:2px solid var(--ink)}#box i[data-h=nw]{left:-25px;top:-25px}#box i[data-h=ne]{right:-25px;top:-25px}#box i[data-h=sw]{left:-25px;bottom:-25px}#box i[data-h=se]{right:-25px;bottom:-25px}
 #crop .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:560px;width:100%;margin:0 auto}#crop .row3 button{height:48px;border-radius:99px;border:1px solid var(--ink)}#crop .row3 .pri{border:0}
-.msg{font-size:15px;color:var(--mid);min-height:20px;margin:0}
+.lb{font-size:13px;color:var(--mid);display:block;margin-bottom:5px}.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{min-height:44px;padding:0 17px;border-radius:99px;border:1px solid var(--ink);font-size:16px}.chip.on{background:var(--blue);border-color:var(--blue)}.chip.on[data-shape]::before{content:"✓ "}.add{display:flex;gap:8px;margin-top:8px}.add input{margin:0;flex:1}.msg .chips{margin-top:8px}.msg{font-size:15px;color:var(--mid);min-height:20px;margin:0}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(18px + var(--sb));margin:auto;max-width:420px;background:var(--ink);color:var(--bg);padding:0 6px 0 16px;min-height:48px;display:flex;align-items:center;justify-content:space-between;z-index:12;border-radius:26px}#toast button{height:48px;padding:0 12px;text-decoration:underline}
 @media(min-width:800px){#view{left:auto;width:520px;border-left:1px solid var(--ink)}}
 </style>
@@ -152,12 +152,13 @@ addEventListener("online",()=>{retry=0;flush()});
 // ---- board ----
 const tabs=()=>{const it=items();return[["overview","Overview"],["all","All"],...cats().filter(c=>c.id!=="other"||it.some(x=>x.cat==="other")).map(c=>[c.id,c.name]),["favourites","Favourites"],["bought","Bought"],["tinkering","Tinkering"]]};
 const pick=t=>{const l=items();return t==="bought"?l.filter(x=>x.status==="bought"):l.filter(x=>x.status!=="bought"&&(t==="all"||(t==="tinkering"?x.status==="pass":t==="favourites"?x.fav:x.cat===t)))};
-const listOf=t=>groups(pick(t),t).flatMap(g=>g[1]);
+const parts=v=>String(v||"").split(",").map(t=>t.trim()).filter(Boolean);
+const listOf=t=>{const had=new Set;return groups(pick(t),t).flatMap(g=>g[1]).filter(x=>!had.has(x.id)&&had.add(x.id))};
 function groups(l,t){if(t==="tinkering"||t==="bought")return split(l,t);const a=l.filter(x=>x.status!=="pass"),b=l.filter(x=>x.status==="pass");return[...(a.length?split(a,t):[]),...(b.length?[["Tinkering",b]]:[])]}
 function split(l,t){
   const by=(f,ord)=>{const m=new Map;l.forEach(x=>{const k=f(x)||"Other";m.has(k)||m.set(k,[]);m.get(k).push(x)});const e=[...m];if(ord)e.sort((a,b)=>(ord.indexOf(a[0])+99)%99-(ord.indexOf(b[0])+99)%99);else e.sort((a,b)=>a[0].localeCompare(b[0]));return e};
   if(sort==="color")return by(x=>x.color);
-  if(sort==="shape")return by(x=>x.shape);
+  if(sort==="shape"){const m=new Map;l.forEach(x=>{const a=parts(x.shape);(a.length?a:["Other"]).forEach(k=>{m.has(k)||m.set(k,[]);m.get(k).push(x)})});return[...m].sort((a,b)=>a[0].localeCompare(b[0]))}
   if(cats().some(c=>c.id===t))return[["",l]];
   return by(x=>catName(x.cat),cats().map(c=>c.name));
 }
@@ -247,13 +248,13 @@ async function loadFile(f){
   await write();unsheet();const t=ks.find(k=>k.startsWith("trips/"));setTrip(t?t.slice(6):HOME);toast(say(ks.filter(k=>k.startsWith("items/")).length)+" loaded and saved on this phone.")}
 function setTrip(id){trip=id;picked.clear();tab="overview";keep();if(open)shut();draw();go("overview",0)}
 function editor(id){const x=id?item(id):null,n=!x;photo=null;
-  const shapes=[...new Set(items().map(i=>i.shape).filter(Boolean))].sort();
+  shp={on:parts(x?.shape),made:[]};
   sheet(`<h2>${n?"Add an item":"Edit item"}</h2><form id="ef" data-id="${esc(id||"")}"><div class="ph">${`<img id="eI" class="${x&&!x.u?"":"u"}" src="${esc(x?.src||BLANK)}" alt="">`}<label style="flex:1">${n?"Photo":"Replace photo"}<input id="eF" type="file" accept="image/*"></label></div><p class="msg" id="eM" role="status"></p><div class="pb" id="eP" ${x?.src?"":"hidden"}><button type="button" id="eCr">Crop</button></div>
   <label>Name<input id="eN" autocomplete="off" value="${esc(x?.name||"")}"></label>
   <label>Category${sel("eC",[...(n?[["auto","Choose for me"]]:[]),...cats().map(c=>[c.id,c.name])],x?x.cat:(cats().some(c=>c.id===tab)?tab:"auto"))}</label>
-  <div class="two"><label>Colour${sel("eK",[...(n?[["","Choose for me"]]:[]),...colours().map(c=>[c,c]),["+","Type a new colour…"]],x?x.color:"")}</label><label>Shape<input id="eS" list="shl" autocomplete="off" value="${esc(x?.shape||"")}"><datalist id="shl">${shapes.map(s=>`<option value="${esc(s)}">`).join("")}</datalist></label></div>
-  <div id="eQ" hidden><label>New colour<input id="eT" autocomplete="off" maxlength="24"></label><p class="msg" id="eU" role="status"></p></div>
-  <button class="pri" id="eB">${n?"Add item":"Save"}</button>${n?"":`<button type="button" class="sec" data-rm="${esc(id)}">Remove item</button>`}<button type="button" class="sec" data-x>Cancel</button></form>`)}
+  <label>Colour${sel("eK",[...(n?[["","Choose for me"]]:[]),...colours().map(c=>[c,c]),["+","Type a new colour…"]],x?x.color:"")}</label>
+  <div id="eQ" hidden><label>New colour<input id="eT" autocomplete="off" maxlength="24"></label><p class="msg" id="eU" role="status"></p></div><div role="group" aria-labelledby="eSl"><span class="lb" id="eSl">Shape, choose as many as you like</span><div class="chips" id="eSs"></div><div id="eSn" hidden><div class="add"><input id="eSt" aria-label="New shape" autocomplete="off" maxlength="24" placeholder="New shape"><button type="button" class="chip on" id="eSa">Add</button></div></div><p class="msg" id="eSm" role="status"></p></div>
+  <button class="pri" id="eB">${n?"Add item":"Save"}</button>${n?"":`<button type="button" class="sec" data-rm="${esc(id)}">Remove item</button>`}<button type="button" class="sec" data-x>Cancel</button></form>`);drawShapes()}
 const canvas=(w,h)=>{const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return[c,c.getContext("2d",{willReadFrequently:true})]};
 const toBlob=(c,t,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("image")),t,q));
 function trim(c,g){const{width:w,height:h}=c,d=g.getImageData(0,0,w,h).data;let a=w,b=h,x2=-1,y2=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>24){if(x<a)a=x;if(x>x2)x2=x;if(y<b)b=y;if(y>y2)y2=y}if(x2<0)return c;const[o,q]=canvas(x2-a+1,y2-b+1);q.drawImage(c,-a,-b);return o}
@@ -294,13 +295,28 @@ async function recognise(name){
 }
 // A typed colour: one that is already on the list is picked there.
 function newColour(){const t=$("#eT").value.trim().replace(/\s+/g," ");if(!t)return null;const have=colours().find(c=>c.toLowerCase()===t.toLowerCase());if(have){$("#eK").value=have;$("#eQ").hidden=true;$("#eT").value="";$("#eM").textContent=have+" is already on your list, so I picked it for you.";return{have}}return{made:t[0].toUpperCase()+t.slice(1)}}
+// ---- shapes ----
+let shp={on:[],made:[]};
+const uniq=a=>[...new Set(a)],shapesIn=c=>uniq(items().filter(x=>c==="auto"||x.cat===c).flatMap(x=>parts(x.shape))).sort((a,b)=>a.localeCompare(b));
+function drawShapes(){const e=$("#eSs");if(!e)return;const l=uniq([...shapesIn($("#eC").value),...shp.made,...shp.on]);e.innerHTML=l.map(t=>`<button type="button" class="chip ${shp.on.includes(t)?"on":""}" data-shape="${esc(t)}" aria-pressed="${shp.on.includes(t)}">${esc(t)}</button>`).join("")+`<button type="button" class="chip" id="eSp" aria-label="Add a new shape">+ Add</button>`}
+const plain=t=>t.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"").replace(/(?<=..)e?s$/,"");
+const apart=(a,b)=>{let p=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}return p[b.length]};
+const alike=(a,b)=>{const x=plain(a),y=plain(b),n=Math.min(x.length,y.length);return n>3&&(x.startsWith(y)||y.startsWith(x)||apart(x,y)<=(n>6?2:1))};
+const pickShape=(t,m)=>{if(!shp.on.includes(t))shp.on.push(t);$("#eSt").value="";$("#eSn").hidden=true;$("#eSm").textContent=m||"";drawShapes()};
+// True when nothing is left open. A new shape that exists is picked instead, one that looks like another is asked about.
+function addShape(anyway){const t=$("#eSt").value.replace(/,/g," ").trim().replace(/\s+/g," ");if(!t)return true;
+  const c=$("#eC").value,here=uniq([...shapesIn(c),...shp.made,...shp.on]),same=here.find(h=>plain(h)===plain(t));
+  if(same){pickShape(same,same+" is already on your list, so I picked it for you.");return true}
+  const near=!anyway&&here.find(h=>alike(h,t));
+  if(near){const m=$("#eSm");m.innerHTML=`You already have <b>${esc(near)}</b>. Is that the one you mean?<span class="chips"><button type="button" class="chip on" data-use="${esc(near)}">Use ${esc(near)}</button><button type="button" class="chip" id="eSy">Add ${esc(t)}</button></span>`;return false}
+  const other=shapesIn("auto").find(h=>plain(h)===plain(t)),n=other||t[0].toUpperCase()+t.slice(1);shp.made.push(n);pickShape(n,n+" added.");return true}
 async function saveItem(f){
-  const id=f.dataset.id,v=i=>$("#"+i).value.trim();let name=v("eN"),cat=v("eC"),color=v("eK"),shape=v("eS");if(color==="+"){const c=newColour();if(!c){$("#eU").textContent="Type the colour first, or pick one from the list.";$("#eT").focus();return}color=c.have||c.made}
+  const id=f.dataset.id,v=i=>$("#"+i).value.trim();let name=v("eN"),cat=v("eC"),color=v("eK"),shape="";if(!$("#eSn").hidden&&!addShape()){$("#eSt").focus();return}shape=shp.on.join(", ");if(color==="+"){const c=newColour();if(!c){$("#eU").textContent="Type the colour first, or pick one from the list.";$("#eT").focus();return}color=c.have||c.made}
   if(!id&&!name&&!photo){$("#eM").textContent="Add a photo or a name first.";return}
   const ph=photo,x1=id?item(id):null;let unsure=false;
   if(!id&&(cat==="auto"||!color||!name)){const b=$("#eB");b.disabled=true;b.textContent="Sorting it in…";const g=await recognise(name);if(!f.isConnected)return;
     const gc=(g&&cats().find(c=>c.name===g.category)?.id)||guess(name);if(cat==="auto"&&!gc&&!g){b.disabled=false;b.textContent="Add item";$("#eM").textContent="Pick a category for this one, or give it a name and I will sort it.";$("#eC").focus();return}if(cat==="auto"){cat=gc||"other";unsure=!gc}
-    color=color||(g&&colours().includes(g.color)?g.color:ph?.color||"Mixed");shape=shape||(g&&typeof g.shape==="string"?g.shape.slice(0,24):"");name=name||(g&&typeof g.name==="string"?g.name.slice(0,60):"New item")}
+    color=color||(g&&colours().includes(g.color)?g.color:ph?.color||"Mixed");shape=shape||(g&&typeof g.shape==="string"?g.shape.replace(/,/g," ").slice(0,24).trim():"");name=name||(g&&typeof g.name==="string"?g.name.slice(0,60):"New item")}
   const p={name:name||"New item",cat,color:color||"Mixed",shape};let old=[];if(ph){const b=$("#eB");b.disabled=true;b.textContent="Saving…";if(x1)old=[x1.pic,x1.org,x1.ful];const png=(c,t)=>toBlob(c,t,.88);p.pic=await putPic(ph.blob);p.org=ph.o?await putPic(await png(ph.o,clear(ph.o)?"image/png":"image/jpeg")):null;p.ful=ph.f?await putPic(await png(ph.f,"image/png")):null;p.crop=ph.crop||null;p.cut=!!ph.cut;p.img=p.oimg=p.fimg=p.local=null}
   const k=id||"n"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);if(!id){p.at=Date.now();p.trip=now().id}
   save("items/"+k,p);if(idb)old.forEach(k=>k&&tx("readwrite",o=>o.delete("img:"+k)).catch(()=>{}));unsheet();picked.clear();draw();if(open){const s=seq;show(k,s.includes(k)?s:[k])}
@@ -326,19 +342,20 @@ document.addEventListener("click",e=>{const q=s=>e.target.closest(s);let b;
   if(b=q("[data-sort]")){sort=b.dataset.sort;keep();unsheet();draw();if(tab==="overview")go("all");$(`.pane[data-t="${tab}"]`).scrollTop=0;return}
   if(b=q("[data-rm]")){const id=b.dataset.rm;save("items/"+id,{gone:true});unsheet();if(open)shut();draw();toast("Item removed.",()=>{save("items/"+id,{gone:false});draw()});return}
   if(q("[data-x]")||e.target.id==="sheet"){unsheet();return}
-  if(q("#eCr")){cropIt();return}
+  if(q("#eCr")){cropIt();return}if(b=q("[data-shape]")){const t=b.dataset.shape;shp.on=shp.on.includes(t)?shp.on.filter(o=>o!==t):[...shp.on,t];$("#eSm").textContent="";drawShapes();return}if(q("#eSp")){$("#eSn").hidden=false;$("#eSm").textContent="";$("#eSt").focus();return}if(q("#eSa")){addShape();return}if(q("#eSy")){addShape(true);return}if(b=q("[data-use]")){pickShape(b.dataset.use);return}
   if(q("#vx")){shut();return}if(q("#ve")){editor(open);return}
   if(b=q(".sl")){const r=b.getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,fy=(e.clientY-r.top)/r.height,z=b.classList.toggle("z");if(z){b.scrollLeft=fx*b.scrollWidth-r.width/2;b.scrollTop=fy*b.scrollHeight-r.height/2}return}
   if(q("#bSort")){sorter();return}if(q("#bAdd")){editor();return}
   if(q("#bEdit")){edit=!edit;document.body.classList.toggle("ed",edit);$("#bEdit").setAttribute("aria-pressed",edit);$("#bEdit").textContent=edit?"Done":"Edit";picked.clear();draw();return}
 });
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="eSt"){e.preventDefault();addShape()}});
 document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;
   if(f.id==="nf"){const on=$("#nS").value==="here",n={price:numv($("#nP").value),place:on?"":$("#nW").value.trim(),text:$("#nT").value.trim(),at:Date.now()};if(on&&here?.lat!=null)Object.assign(n,{lat:here.lat,lng:here.lng,acc:Math.round(here.acc)});else if(on&&!here?.err){$("#nL").textContent="Still finding your location. One moment…";return}if(n.price==null&&!n.place&&!n.text&&n.lat==null)return;$("#nS").value="name";here=null;const x=item(open);["nP","nW","nT"].forEach(i=>$("#"+i).value="");document.activeElement?.blur();save("items/"+x.id,{notes:[...(x.notes||[]),n]});info()}
   if(f.id==="pf"){let l=numv($("#pL").value),h=numv($("#pH").value);if(l!=null&&h!=null&&l>h)[l,h]=[h,l];const nm=$("#pN").value.trim();if(!nm){$("#pM").textContent="Give the category a name.";return}const c=f.dataset.c,p={name:nm,lo:l,hi:h},k0=c&&cats().find(x=>x.id===c);p.est=!!(k0?.est&&k0.lo===l&&k0.hi===h);if(!c){p.trip=now().id;p.at=Date.now()}save("cats/"+(c||"c"+Date.now().toString(36)),p);unsheet();draw()}
   if(f.id==="tf"){const nm=$("#tN").value.trim(),cu=$("#tC").value.trim().toUpperCase();if(!nm){$("#tM").textContent="Where are you going?";return}if(!f.dataset.n){save("trips/"+now().id,{name:nm,cur:cu});unsheet();draw();return}
     const id="t"+Date.now().toString(36),l=$("#tK").value==="copy"?cats().filter(c=>c.id!=="other"):[];l.forEach((c,i)=>save("cats/"+id+"-"+c.id.split("-").pop(),{trip:id,name:c.name,lo:null,hi:null,at:i}));save("trips/"+id,{name:nm,cur:cu,at:Date.now()});unsheet();setTrip(id)}
   if(f.id==="ef"&&!$("#eB").disabled)saveItem(f).catch(e=>{const b=$("#eB");if(!b||!f.isConnected)return;b.disabled=false;b.textContent=f.dataset.id?"Save":"Add item";const t="Not saved ("+(e?.message||e?.name||"unknown")+"). Close this tab, open your list again and try once more.";$("#eM").textContent=t;toast(t)})});
-document.addEventListener("change",async e=>{if(e.target.id==="eK"){const on=e.target.value==="+";$("#eQ").hidden=!on;if(on)$("#eT").focus();return}if(e.target.id==="eT"){const c=newColour();if(c?.made)$("#eU").textContent=c.made+" will be added to your colours.";return}if(e.target.id==="lF"){const f=e.target.files[0];e.target.value="";if(f)loadFile(f);return}if(e.target.id==="nS"){if(e.target.value==="here")locate();else{here=null;place2()}return}if(e.target.id!=="eF"||!e.target.files[0])return;choosePhoto(e.target.files[0]);return;});
+document.addEventListener("change",async e=>{if(e.target.id==="eC"){drawShapes();return}if(e.target.id==="eK"){const on=e.target.value==="+";$("#eQ").hidden=!on;if(on)$("#eT").focus();return}if(e.target.id==="eT"){const c=newColour();if(c?.made)$("#eU").textContent=c.made+" will be added to your colours.";return}if(e.target.id==="lF"){const f=e.target.files[0];e.target.value="";if(f)loadFile(f);return}if(e.target.id==="nS"){if(e.target.value==="here")locate();else{here=null;place2()}return}if(e.target.id!=="eF"||!e.target.files[0])return;choosePhoto(e.target.files[0]);return;});
 addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#crop").hidden){if(!$("#sheet").hidden)unsheet();else if(open)shut()}if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(!d)return;if(open){const r=$("#reel");r.scrollBy({left:d*r.clientWidth,behavior:"smooth"})}else{const t=tabs().map(a=>a[0]),n=t[t.indexOf(tab)+d];if(n)go(n)}});
 const hash=()=>{const h=location.hash.slice(1);if(tabs().some(t=>t[0]===h)){if(open)shut();go(h,0)}};addEventListener("hashchange",hash);
 
