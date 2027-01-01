@@ -96,18 +96,26 @@ const KEY="shopping-list-1";
 let picked=new Set,remote={},pend={},sort="item",trip="home",edit=false,tab="overview",open=null,synced=false,db=null,assets=null,sample=null,busy=false,retry=0;
 // Everything lives in this browser's own storage (IndexedDB), so it works with no connection. Photos are kept beside the list, one record each.
 let idb=null;const IMG={};
-const tx=(mode,f)=>new Promise((ok,no)=>{const t=idb.transaction("kv",mode),q=f(t.objectStore("kv"));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)});
+const openDb=()=>new Promise((ok,no)=>{const q=indexedDB.open("shopping-list",1);q.onupgradeneeded=()=>q.result.createObjectStore("kv");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);setTimeout(()=>no(new Error("storage did not open")),4000)});
+const once=(mode,f,opt,wait=3000)=>new Promise((ok,no)=>{const t=idb.transaction("kv",mode,opt),q=f(t.objectStore("kv")),w=setTimeout(()=>{no(new Error("storage did not answer"));try{t.abort()}catch(e){}},wait);t.oncomplete=()=>{clearTimeout(w);ok(q&&q.result)};t.onerror=t.onabort=()=>{clearTimeout(w);no(t.error||new Error("storage stopped"))}});
+// Safari can drop the connection while another app is in front. Then: connect again, and do it again.
+let opening=null;const reopen=()=>opening||(opening=(async()=>{const old=idb;idb=await openDb();try{old.close()}catch(e){}})().finally(()=>opening=null));
+const tx=async(mode,f,opt)=>{for(let n=0;;n++)try{return await once(mode,f,opt,n?8000:3000)}catch(e){if(n>1||e?.name==="QuotaExceededError")throw e;await reopen().catch(()=>{})}};
+// Pictures are stored as plain bytes.
+const stash=async(k,b)=>{const data=await b.arrayBuffer();return tx("readwrite",o=>o.put({type:b.type,data},"img:"+k))},unstash=v=>!v||v instanceof Blob?v:new Blob([v.data],{type:v.type});
+addEventListener("visibilitychange",()=>{if(!document.hidden&&idb)tx("readonly",o=>o.count()).catch(()=>{})});
 async function restore(){
   let s=null;
-  try{idb=await new Promise((ok,no)=>{const q=indexedDB.open("shopping-list",1);q.onupgradeneeded=()=>q.result.createObjectStore("kv");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);setTimeout(()=>no(new Error("slow")),4000)});
-    s=await tx("readonly",o=>o.get("state"));const ks=await tx("readonly",o=>o.getAllKeys());for(const k of ks)if(String(k).startsWith("img:"))IMG[k.slice(4)]=URL.createObjectURL(await tx("readonly",o=>o.get(k)))}catch(e){idb=null}
+  try{idb=await openDb();
+    s=await tx("readonly",o=>o.get("state"));const ks=await tx("readonly",o=>o.getAllKeys());for(const k of ks)if(String(k).startsWith("img:"))IMG[k.slice(4)]=URL.createObjectURL(unstash(await tx("readonly",o=>o.get(k))))}catch(e){idb=null}
   if(!s)try{s=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){}
   s=s||{};remote=s.remote||{};pend=s.pend||{};sort=s.sort||"item";trip=s.trip||trip}
 let renew=()=>{};
-let warned;const write=async()=>{const d=JSON.parse(JSON.stringify({remote,pend,sort,trip}));try{if(idb)await new Promise((ok,no)=>{const t=idb.transaction("kv","readwrite",{durability:"strict"});t.objectStore("kv").put(d,"state");t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)});else localStorage.setItem(KEY,JSON.stringify(d))}catch(e){if(!warned){warned=1;toast("This phone's storage is full. New changes may not be kept.")}}};
+let warned,writing=null,dirty=false;const nowState=()=>JSON.parse(JSON.stringify({remote,pend,sort,trip}));
+const write=()=>{dirty=true;return writing||(writing=(async()=>{while(dirty){dirty=false;const d=nowState();try{if(idb)await tx("readwrite",o=>o.put(d,"state"),{durability:"strict"});else localStorage.setItem(KEY,JSON.stringify(d));warned=0}catch(e){if(!warned){warned=1;toast("The last change could not be saved. Close this tab and open your list again.")}}}})().finally(()=>writing=null))};
 const keep=()=>{write()};
-addEventListener("pagehide",write);
-async function putPic(blob){const k="p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);IMG[k]=URL.createObjectURL(blob);if(idb)try{await tx("readwrite",o=>o.put(blob,"img:"+k))}catch(e){toast("The photo could not be saved. This phone's storage may be full.")}return k}
+addEventListener("pagehide",()=>{if(idb)once("readwrite",o=>o.put(nowState(),"state"),{durability:"strict"}).catch(()=>{});else write()});
+async function putPic(blob){const k="p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);if(idb)await stash(k,blob);IMG[k]=URL.createObjectURL(blob);return k}
 const rec=k=>({...(remote[k]||{}),...(pend[k]||{})});
 
 // ---- data ----
@@ -133,7 +141,7 @@ async function flush(){
   if(!db||!synced||busy)return;busy=true;
   try{for(const k of Object.keys(pend)){
     const p=pend[k];
-    if(assets&&idb)for(const[a,z]of[["pic","img"],["org","oimg"],["ful","fimg"]])if(p[a]&&!p[z]){const b=await tx("readonly",o=>o.get("img:"+p[a]));if(b){const u=await assets.upload(b);if(pend[k]?.[a]===p[a])pend[k]={...pend[k],[z]:u.id}}}
+    if(assets&&idb)for(const[a,z]of[["pic","img"],["org","oimg"],["ful","fimg"]])if(p[a]&&!p[z]){const b=unstash(await tx("readonly",o=>o.get("img:"+p[a])));if(b){const u=await assets.upload(b);if(pend[k]?.[a]===p[a])pend[k]={...pend[k],[z]:u.id}}}
     const sent=pend[k],doc={...(remote[k]||{}),...sent};delete doc.local;if(sent.pic&&!sent.img&&!assets)continue;
     await db.doc(k).set(doc);remote[k]=doc;if(pend[k]===sent)delete pend[k];keep();
   }retry=0;renew()}catch(e){retry=Math.min(retry+1,6);setTimeout(flush,2000*2**retry)}
@@ -234,7 +242,7 @@ async function loadFile(f){
   let d;try{d=JSON.parse(await f.text())}catch(e){}
   if(!d||!d.records||typeof d.records!=="object"){toast("This is not a shopping list file. Choose the one that ends in .json.");return}
   toast("Loading your list…");const ks=Object.keys(d.records).filter(k=>/^(trips|cats|items)\/[\w-]+$/.test(k));
-  try{for(const[k,u]of Object.entries(d.pics||{})){if(!/^[\w-]+$/.test(k)||!/^data:image\/(webp|png|jpeg);base64,/.test(u))continue;const[h,b]=u.split(","),n=Uint8Array.from(atob(b),c=>c.charCodeAt(0)),bl=new Blob([n],{type:h.slice(5,h.indexOf(";"))});await tx("readwrite",o=>o.put(bl,"img:"+k));IMG[k]=URL.createObjectURL(bl)}}catch(e){toast("The pictures could not be saved. Is this a private tab (dark address bar)? Open the page in a normal tab and try again.");return}
+  try{for(const[k,u]of Object.entries(d.pics||{})){if(!/^[\w-]+$/.test(k)||!/^data:image\/(webp|png|jpeg);base64,/.test(u))continue;const[h,b]=u.split(","),n=Uint8Array.from(atob(b),c=>c.charCodeAt(0)),bl=new Blob([n],{type:h.slice(5,h.indexOf(";"))});await stash(k,bl);IMG[k]=URL.createObjectURL(bl)}}catch(e){toast("The pictures could not be saved. Is this a private tab (dark address bar)? Open the page in a normal tab and try again.");return}
   for(const k of ks)pend[k]={...d.records[k],...(pend[k]||{})}; // what was changed on this phone stays
   await write();unsheet();const t=ks.find(k=>k.startsWith("trips/"));setTrip(t?t.slice(6):HOME);toast(say(ks.filter(k=>k.startsWith("items/")).length)+" loaded and saved on this phone.")}
 function setTrip(id){trip=id;picked.clear();tab="overview";keep();if(open)shut();draw();go("overview",0)}
@@ -244,7 +252,7 @@ function editor(id){const x=id?item(id):null,n=!x;photo=null;
   <label>Name<input id="eN" autocomplete="off" value="${esc(x?.name||"")}"></label>
   <label>Category${sel("eC",[...(n?[["auto","Choose for me"]]:[]),...cats().map(c=>[c.id,c.name])],x?x.cat:(cats().some(c=>c.id===tab)?tab:"auto"))}</label>
   <div class="two"><label>Colour${sel("eK",[...(n?[["","Choose for me"]]:[]),...colours().map(c=>[c,c]),["+","Type a new colour…"]],x?x.color:"")}</label><label>Shape<input id="eS" list="shl" autocomplete="off" value="${esc(x?.shape||"")}"><datalist id="shl">${shapes.map(s=>`<option value="${esc(s)}">`).join("")}</datalist></label></div>
-  <div id="eQ" hidden><label>New colour<input id="eT" autocomplete="off" maxlength="24"></label><p class="msg" id="eU" role="status"></p></div><div class="two"><label>From, ${esc(cur())}<input id="eL" inputmode="numeric" value="${x?.lo??""}"></label><label>To, ${esc(cur())}<input id="eH" inputmode="numeric" value="${x?.hi??""}"></label></div><p class="msg">Leave the price empty to use the category's range.</p>
+  <div id="eQ" hidden><label>New colour<input id="eT" autocomplete="off" maxlength="24"></label><p class="msg" id="eU" role="status"></p></div>
   <button class="pri" id="eB">${n?"Add item":"Save"}</button>${n?"":`<button type="button" class="sec" data-rm="${esc(id)}">Remove item</button>`}<button type="button" class="sec" data-x>Cancel</button></form>`)}
 const canvas=(w,h)=>{const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return[c,c.getContext("2d",{willReadFrequently:true})]};
 const toBlob=(c,t,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("image")),t,q));
@@ -287,13 +295,13 @@ async function recognise(name){
 // A typed colour: one that is already on the list is picked there.
 function newColour(){const t=$("#eT").value.trim().replace(/\s+/g," ");if(!t)return null;const have=colours().find(c=>c.toLowerCase()===t.toLowerCase());if(have){$("#eK").value=have;$("#eQ").hidden=true;$("#eT").value="";$("#eM").textContent=have+" is already on your list, so I picked it for you.";return{have}}return{made:t[0].toUpperCase()+t.slice(1)}}
 async function saveItem(f){
-  const id=f.dataset.id,v=i=>$("#"+i).value.trim();let name=v("eN"),cat=v("eC"),color=v("eK"),shape=v("eS");if(color==="+"){const c=newColour();if(!c){$("#eU").textContent="Type the colour first, or pick one from the list.";$("#eT").focus();return}color=c.have||c.made}let lo=numv(v("eL")),hi=numv(v("eH"));if(lo!=null&&hi!=null&&lo>hi)[lo,hi]=[hi,lo];
+  const id=f.dataset.id,v=i=>$("#"+i).value.trim();let name=v("eN"),cat=v("eC"),color=v("eK"),shape=v("eS");if(color==="+"){const c=newColour();if(!c){$("#eU").textContent="Type the colour first, or pick one from the list.";$("#eT").focus();return}color=c.have||c.made}
   if(!id&&!name&&!photo){$("#eM").textContent="Add a photo or a name first.";return}
   const ph=photo,x1=id?item(id):null;let unsure=false;
   if(!id&&(cat==="auto"||!color||!name)){const b=$("#eB");b.disabled=true;b.textContent="Sorting it in…";const g=await recognise(name);if(!f.isConnected)return;
     const gc=(g&&cats().find(c=>c.name===g.category)?.id)||guess(name);if(cat==="auto"&&!gc&&!g){b.disabled=false;b.textContent="Add item";$("#eM").textContent="Pick a category for this one, or give it a name and I will sort it.";$("#eC").focus();return}if(cat==="auto"){cat=gc||"other";unsure=!gc}
     color=color||(g&&colours().includes(g.color)?g.color:ph?.color||"Mixed");shape=shape||(g&&typeof g.shape==="string"?g.shape.slice(0,24):"");name=name||(g&&typeof g.name==="string"?g.name.slice(0,60):"New item")}
-  const p={name:name||"New item",cat,color:color||"Mixed",shape,lo,hi},x0=id&&item(id);p.est=!!(x0?.est&&x0.lo===lo&&x0.hi===hi);let old=[];if(ph){if(x1)old=[x1.pic,x1.org,x1.ful];const png=(c,t)=>toBlob(c,t,.88);p.pic=await putPic(ph.blob);p.org=ph.o?await putPic(await png(ph.o,clear(ph.o)?"image/png":"image/jpeg")):null;p.ful=ph.f?await putPic(await png(ph.f,"image/png")):null;p.crop=ph.crop||null;p.cut=!!ph.cut;p.img=p.oimg=p.fimg=p.local=null}
+  const p={name:name||"New item",cat,color:color||"Mixed",shape};let old=[];if(ph){const b=$("#eB");b.disabled=true;b.textContent="Saving…";if(x1)old=[x1.pic,x1.org,x1.ful];const png=(c,t)=>toBlob(c,t,.88);p.pic=await putPic(ph.blob);p.org=ph.o?await putPic(await png(ph.o,clear(ph.o)?"image/png":"image/jpeg")):null;p.ful=ph.f?await putPic(await png(ph.f,"image/png")):null;p.crop=ph.crop||null;p.cut=!!ph.cut;p.img=p.oimg=p.fimg=p.local=null}
   const k=id||"n"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);if(!id){p.at=Date.now();p.trip=now().id}
   save("items/"+k,p);if(idb)old.forEach(k=>k&&tx("readwrite",o=>o.delete("img:"+k)).catch(()=>{}));unsheet();picked.clear();draw();if(open){const s=seq;show(k,s.includes(k)?s:[k])}
   toast(id?"Saved.":unsure?"Added to Other. Use Edit to pick a category.":"Added to "+catName(cat)+".");if(!id&&!open)go(cat);
@@ -329,7 +337,7 @@ document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;
   if(f.id==="pf"){let l=numv($("#pL").value),h=numv($("#pH").value);if(l!=null&&h!=null&&l>h)[l,h]=[h,l];const nm=$("#pN").value.trim();if(!nm){$("#pM").textContent="Give the category a name.";return}const c=f.dataset.c,p={name:nm,lo:l,hi:h},k0=c&&cats().find(x=>x.id===c);p.est=!!(k0?.est&&k0.lo===l&&k0.hi===h);if(!c){p.trip=now().id;p.at=Date.now()}save("cats/"+(c||"c"+Date.now().toString(36)),p);unsheet();draw()}
   if(f.id==="tf"){const nm=$("#tN").value.trim(),cu=$("#tC").value.trim().toUpperCase();if(!nm){$("#tM").textContent="Where are you going?";return}if(!f.dataset.n){save("trips/"+now().id,{name:nm,cur:cu});unsheet();draw();return}
     const id="t"+Date.now().toString(36),l=$("#tK").value==="copy"?cats().filter(c=>c.id!=="other"):[];l.forEach((c,i)=>save("cats/"+id+"-"+c.id.split("-").pop(),{trip:id,name:c.name,lo:null,hi:null,at:i}));save("trips/"+id,{name:nm,cur:cu,at:Date.now()});unsheet();setTrip(id)}
-  if(f.id==="ef")saveItem(f)});
+  if(f.id==="ef"&&!$("#eB").disabled)saveItem(f).catch(e=>{const b=$("#eB");if(!b||!f.isConnected)return;b.disabled=false;b.textContent=f.dataset.id?"Save":"Add item";const t="Not saved ("+(e?.message||e?.name||"unknown")+"). Close this tab, open your list again and try once more.";$("#eM").textContent=t;toast(t)})});
 document.addEventListener("change",async e=>{if(e.target.id==="eK"){const on=e.target.value==="+";$("#eQ").hidden=!on;if(on)$("#eT").focus();return}if(e.target.id==="eT"){const c=newColour();if(c?.made)$("#eU").textContent=c.made+" will be added to your colours.";return}if(e.target.id==="lF"){const f=e.target.files[0];e.target.value="";if(f)loadFile(f);return}if(e.target.id==="nS"){if(e.target.value==="here")locate();else{here=null;place2()}return}if(e.target.id!=="eF"||!e.target.files[0])return;choosePhoto(e.target.files[0]);return;});
 addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#crop").hidden){if(!$("#sheet").hidden)unsheet();else if(open)shut()}if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(!d)return;if(open){const r=$("#reel");r.scrollBy({left:d*r.clientWidth,behavior:"smooth"})}else{const t=tabs().map(a=>a[0]),n=t[t.indexOf(tab)+d];if(n)go(n)}});
 const hash=()=>{const h=location.hash.slice(1);if(tabs().some(t=>t[0]===h)){if(open)shut();go(h,0)}};addEventListener("hashchange",hash);
