@@ -1,1 +1,1 @@
-ONNX Runtime Web: MIT, Microsoft. Background model: U2-Net (Apache 2.0, Xuebin Qin et al.), packaged by rembg (MIT). Fonts: Cormorant Garamond and IBM Plex Mono, SIL Open Font License.
+Fonts: Cormorant Garamond and IBM Plex Mono, SIL Open Font License.

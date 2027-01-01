@@ -213,19 +213,10 @@ function toast(m,undo){clearTimeout(tt);const e=$("#toast");e.textContent="";con
 // The installed app: save every file on the phone once, then it opens with no connection.
 if(!window.claude?.use&&"serviceWorker"in navigator&&isSecureContext){
   navigator.storage?.persist?.().catch(()=>{});
-  const LIB="lib-4be22c3915",BIG={"lib/cut.js": 1516, "lib/cut0.bin": 15000000, "lib/cut1.bin": 15000000, "lib/cut2.bin": 14173029, "lib/ort.js": 77024, "lib/ort.wasm": 14848852},total=Object.values(BIG).reduce((a,b)=>a+b,0);let saving=false;
-  const saveAll=async()=>{if(saving)return;saving=true;let c,left=[];
-    try{const reg=await navigator.serviceWorker.register("sw.js"),w=reg.installing||reg.waiting;
-      if(!reg.active)await new Promise((ok,no)=>{if(!w)return ok();const s=()=>w.state==="activated"?ok():w.state==="redundant"?no(new Error("the app itself")):0;w.addEventListener("statechange",s);s();setTimeout(()=>no(new Error("the app itself")),60000)});
-      c=await caches.open(LIB);for(const f of Object.keys(BIG))if(!await c.match(f))left.push(f);
-      if(left.length){let got=total-left.reduce((n,f)=>n+BIG[f],0);
-        for(const f of left){toast("Saving for offline use: "+Math.round(got/total*100)+"%. Keep this open on Wi-Fi.");
-          let ok=false;for(let t=0;t<3&&!ok;t++)try{const r=await fetch(f,{cache:"no-store"});if(!r.ok)throw new Error(r.status);const bl=await r.blob();if(bl.size!==BIG[f])throw new Error("size");await c.put(f,new Response(bl,{headers:{"Content-Type":f.endsWith(".wasm")?"application/wasm":f.endsWith(".js")?"text/javascript":"application/octet-stream"}}));ok=true}catch(e){if(t===2)throw e}
-          got+=BIG[f]}
-        toast("Ready. The app now works offline.")}
-    }catch(e){toast(c?"Your list works offline, but photo background removal is not saved yet. Open the app again on Wi-Fi.":"Could not save the app for offline use. Open it again on Wi-Fi.")}
-    saving=false};
-  setTimeout(saveAll,400);addEventListener("online",saveAll)}
+  const fresh=!navigator.serviceWorker.controller,saveAll=async()=>{try{const reg=await navigator.serviceWorker.register("sw.js"),w=reg.installing||reg.waiting;
+      if(!reg.active)await new Promise((ok,no)=>{if(!w)return ok();const s=()=>w.state==="activated"?ok():w.state==="redundant"?no(new Error("install")):0;w.addEventListener("statechange",s);s();setTimeout(()=>no(new Error("slow")),60000)});
+      if(fresh)toast("Ready. The app now works offline.")}catch(e){if(fresh)toast("Could not save the app for offline use. Open it again on Wi-Fi.")}};
+  saveAll()}
 const sel=(id,l,v)=>`<select id="${id}">${l.map(o=>`<option value="${esc(o[0])}" ${o[0]===v?"selected":""}>${esc(o[1])}</option>`).join("")}</select>`;
 const say=n=>n+(n===1?" item":" items");
 function bar(){const b=$("#bar"),n=picked.size;b.hidden=!edit;if(!edit)return;const st=[...picked].some(i=>item(i)?.status);b.innerHTML=`<p>${n?say(n)+" selected":"Tap the items you want to change"}</p><div>${[["bought","Bought"],["pass","Tinkering"],...(st?[["back","Back to list"]]:[]),["move","Category"],["edit","Edit details"],["rm","Remove"]].map(a=>`<button data-many="${a[0]}" ${!n||(a[0]==="edit"&&n!==1)?"disabled":""}>${a[1]}</button>`).join("")}</div>`}
@@ -249,7 +240,7 @@ async function loadFile(f){
 function setTrip(id){trip=id;picked.clear();tab="overview";keep();if(open)shut();draw();go("overview",0)}
 function editor(id){const x=id?item(id):null,n=!x;photo=null;
   const shapes=[...new Set(items().map(i=>i.shape).filter(Boolean))].sort();
-  sheet(`<h2>${n?"Add an item":"Edit item"}</h2><form id="ef" data-id="${esc(id||"")}"><div class="ph">${`<img id="eI" class="${x&&!x.u?"":"u"}" src="${esc(x?.src||BLANK)}" alt="">`}<label style="flex:1">${n?"Photo":"Replace photo"}<input id="eF" type="file" accept="image/*"></label></div><p class="msg" id="eM" role="status"></p><div class="pb" id="eP" ${x?.src?"":"hidden"}><button type="button" id="eCr">Crop</button><button type="button" id="eBg">${esc(bgWord(x&&{cut:!x.u,o:x.o}))}</button></div>
+  sheet(`<h2>${n?"Add an item":"Edit item"}</h2><form id="ef" data-id="${esc(id||"")}"><div class="ph">${`<img id="eI" class="${x&&!x.u?"":"u"}" src="${esc(x?.src||BLANK)}" alt="">`}<label style="flex:1">${n?"Photo":"Replace photo"}<input id="eF" type="file" accept="image/*"></label></div><p class="msg" id="eM" role="status"></p><div class="pb" id="eP" ${x?.src?"":"hidden"}><button type="button" id="eCr">Crop</button></div>
   <label>Name<input id="eN" autocomplete="off" value="${esc(x?.name||"")}"></label>
   <label>Category${sel("eC",[...(n?[["auto","Choose for me"]]:[]),...cats().map(c=>[c.id,c.name])],x?x.cat:(cats().some(c=>c.id===tab)?tab:"auto"))}</label>
   <div class="two"><label>Colour${sel("eK",[...(n?[["","Choose for me"]]:[]),...colours().map(c=>[c,c]),["+","Type a new colour…"]],x?x.color:"")}</label><label>Shape<input id="eS" list="shl" autocomplete="off" value="${esc(x?.shape||"")}"><datalist id="shl">${shapes.map(s=>`<option value="${esc(s)}">`).join("")}</datalist></label></div>
@@ -257,23 +248,10 @@ function editor(id){const x=id?item(id):null,n=!x;photo=null;
   <button class="pri" id="eB">${n?"Add item":"Save"}</button>${n?"":`<button type="button" class="sec" data-rm="${esc(id)}">Remove item</button>`}<button type="button" class="sec" data-x>Cancel</button></form>`)}
 const canvas=(w,h)=>{const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return[c,c.getContext("2d",{willReadFrequently:true})]};
 const toBlob=(c,t,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("image")),t,q));
-let wk=null;
-function askMask(px){return new Promise((ok,no)=>{
-  const fall=()=>import("./lib/cut.js").then(m=>m.mask(px)).then(ok,no);
-  if(wk===0)return fall();
-  try{wk=wk||new Worker("lib/cut.js",{type:"module"})}catch(e){wk=0;return fall()}
-  wk.onmessage=e=>e.data.m?ok(e.data.m):no(new Error(e.data.e));wk.onerror=()=>{wk.terminate();wk=0;fall()};wk.postMessage(px)})}
 function trim(c,g){const{width:w,height:h}=c,d=g.getImageData(0,0,w,h).data;let a=w,b=h,x2=-1,y2=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>24){if(x<a)a=x;if(x>x2)x2=x;if(y<b)b=y;if(y>y2)y2=y}if(x2<0)return c;const[o,q]=canvas(x2-a+1,y2-b+1);q.drawImage(c,-a,-b);return o}
 // A photo is kept as: o = with its background, f = without it (same frame), cut = which of the two shows, crop = [left, top, width, height] as shares of the frame.
-const bgWord=p=>p?.cut&&p.o?"Bring the background back":"Remove the background";
 const pic=async u=>{const i=await new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=no;i.src=u});const k=Math.min(1,800/Math.max(i.naturalWidth,i.naturalHeight)),[c,g]=canvas(i.naturalWidth*k,i.naturalHeight*k);g.drawImage(i,0,0,c.width,c.height);return c};
-const clear=c=>{const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let j=3;j<d.length;j+=4)if(d[j]<200)n++;return n>c.width*c.height*.02};
-async function cutOut(c){
-  const[s,q]=canvas(320,320);q.fillStyle="#fff";q.fillRect(0,0,320,320);q.imageSmoothingQuality="high";q.drawImage(c,0,0,320,320);
-  const m=await askMask(q.getImageData(0,0,320,320).data),md=q.createImageData(320,320);let sum=0;
-  for(let i=0;i<m.length;i++){const t=Math.min(1,Math.max(0,(m[i]-.3)/.45)),a=t*t*(3-2*t);sum+=a;md.data[i*4+3]=a*255}
-  const part=sum/m.length;if(part<.01||part>.97)return null;
-  q.putImageData(md,0,0);const[o,g]=canvas(c.width,c.height);g.drawImage(c,0,0);g.globalCompositeOperation="destination-in";g.imageSmoothingQuality="high";g.drawImage(s,0,0,c.width,c.height);return o}
+const clear=c=>{const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let j=3;j<d.length;j+=4)if(d[j]<200)n++;return n>c.width*c.height*.001};
 async function finish(p){let c=p.cut?p.f:p.o;if(p.crop){const[x,y,w,h]=p.crop,[o,g]=canvas(w*c.width,h*c.height);g.drawImage(c,-x*c.width,-y*c.height);c=o}if(p.cut)c=trim(c,c.getContext("2d"));Object.assign(p,await useCanvas(c,p.cut));p.url=URL.createObjectURL(p.blob);return p}
 async function useCanvas(c,isCut){const b=await toBlob(c,isCut?"image/png":"image/jpeg",.86);let send=b;if(isCut){const[w,g]=canvas(c.width,c.height);g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(c,0,0);send=await toBlob(w,"image/jpeg",.82)}return{blob:b,send,cut:isCut,color:isCut?tone(c):null}}
 // The main colour of a cut-out, for "Choose for me" with no connection.
@@ -281,17 +259,13 @@ function tone(c){const[w,g]=canvas(60,60);g.drawImage(c,0,0,60,60);const d=g.get
     const k=x<.24?"Black":s<.14?(x>.72?"White":x>.42?"Grey":"Black"):a<12||a>345?(x>.72&&s<.55?"Pink":"Red"):a<30&&x>.75&&s>.6?"Orange":a<42?(x<.62?"Brown":"Sand"):a<68?(x<.45?"Green":x<.62?"Brown":s>.34?"Yellow":"Sand"):a<170?"Green":a<255?"Blue":a<300?"Purple":"Pink";h[k]=(h[k]||0)+1}
   if(!n)return null;const p=k=>(h[k]||0)/n;if(p("Black")>.25&&p("White")+p("Sand")>.25)return"Black & white";const t=Object.entries(h).sort((a,b)=>b[1]-a[1])[0];return t[1]/n<.38?"Mixed":t[0]==="White"?"Pearl":t[0]}
 let turn=0;
-const showPhoto=()=>{const i=$("#eI");if(!i||!photo)return;i.src=photo.url;i.className=photo.cut?"":"u";$("#eP").hidden=false;$("#eBg").textContent=bgWord(photo)};
-async function work(say,f){const my=++turn,m=$("#eM"),bs=["eB","eCr","eBg"].map(i=>$("#"+i)),on=()=>my===turn&&m.isConnected;bs.forEach(b=>b.disabled=true);m.textContent=say;let t="";try{t=await f(on,x=>{if(on())m.textContent=x})||""}catch(e){t="That did not work with this photo. Try another one."}if(on()){m.textContent=t;bs.forEach(b=>b.disabled=false)}}
-// Takes the background away. With nothing found, the photo stays as it is.
-async function strip(p){const from=p.cut?p.f:p.o;let c;try{c=await cutOut(from)}catch(e){return"The background could not be removed here. The photo stays as it was."}if(!c)return"No clear item found, so the photo stays as it was.";if(p.cut)p.o=p.f;p.f=c;p.cut=true;return"Background removed."}
+const showPhoto=()=>{const i=$("#eI");if(!i||!photo)return;i.src=photo.url;i.className=photo.cut?"":"u";$("#eP").hidden=false;};
+async function work(say,f){const my=++turn,m=$("#eM"),bs=["eB","eCr"].map(i=>$("#"+i)),on=()=>my===turn&&m.isConnected;bs.forEach(b=>b.disabled=true);m.textContent=say;let t="";try{t=await f(on,x=>{if(on())m.textContent=x})||""}catch(e){t="That did not work with this photo. Try another one."}if(on()){m.textContent=t;bs.forEach(b=>b.disabled=false)}}
 const choosePhoto=f=>work("Opening the photo…",async(on,say)=>{
   const u=URL.createObjectURL(f),c=await pic(u);URL.revokeObjectURL(u);if(!on())return;
-  const p=clear(c)?{o:null,f:c,cut:true}:{o:c,f:null,cut:false};await finish(p);if(!on())return;photo=p;showPhoto();if(p.cut)return;
-  say("Removing the background…");const q={...p},t=await strip(q);if(!on())return;if(q.cut){await finish(q);if(!on())return;photo=q;showPhoto()}return t});
+  const p=clear(c)?{o:null,f:c,cut:true}:{o:c,f:null,cut:false};await finish(p);if(!on())return;photo=p;showPhoto();});
 // The photo of a saved item, ready to change.
 async function getPhoto(){if(photo)return photo;const x=item($("#ef").dataset.id),now=await pic(x.src),p={cut:!x.u,o:null,f:null,crop:x.crop||null};if(x.o||x.f){if(x.o)p.o=await pic(x.o);if(x.f)p.f=await pic(x.f)}if(p.cut?!p.f:!p.o){p.crop=null;p[p.cut?"f":"o"]=now}return p}
-const swapBg=()=>work("One moment…",async(on,say)=>{const p={...await getPhoto()};let t="";if(p.cut&&p.o){p.cut=false;t="The background is back."}else if(!p.cut&&p.f){p.cut=true;t="Background removed."}else{say("Removing the background…");const was=p.f;t=await strip(p);if(p.f===was)return t}await finish(p);if(!on())return;photo=p;showPhoto();return t});
 const cropIt=()=>work("",async on=>{const p={...await getPhoto()};if(!on())return;const c=await cropper(p.cut?p.f:p.o,p.crop);if(!c||!on())return;p.crop=c.every((v,i)=>Math.abs(v-[0,0,1,1][i])<.004)?null:c;await finish(p);if(!on())return;photo=p;showPhoto();return p.crop?"Cropped.":"The whole photo shows."});
 function cropper(c,start){return new Promise(ok=>{
   const e=$("#crop");e.innerHTML='<h2 style="font-size:27px">Crop</h2><div class="stage"><div class="fr"><img alt=""><div id="box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div></div><div class="row3"><button data-c="no">Cancel</button><button data-c="all">Whole photo</button><button class="pri" data-c="ok">Done</button></div>';e.hidden=false;
@@ -344,7 +318,7 @@ document.addEventListener("click",e=>{const q=s=>e.target.closest(s);let b;
   if(b=q("[data-sort]")){sort=b.dataset.sort;keep();unsheet();draw();if(tab==="overview")go("all");$(`.pane[data-t="${tab}"]`).scrollTop=0;return}
   if(b=q("[data-rm]")){const id=b.dataset.rm;save("items/"+id,{gone:true});unsheet();if(open)shut();draw();toast("Item removed.",()=>{save("items/"+id,{gone:false});draw()});return}
   if(q("[data-x]")||e.target.id==="sheet"){unsheet();return}
-  if(q("#eCr")){cropIt();return}if(q("#eBg")){swapBg();return}
+  if(q("#eCr")){cropIt();return}
   if(q("#vx")){shut();return}if(q("#ve")){editor(open);return}
   if(b=q(".sl")){const r=b.getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,fy=(e.clientY-r.top)/r.height,z=b.classList.toggle("z");if(z){b.scrollLeft=fx*b.scrollWidth-r.width/2;b.scrollTop=fy*b.scrollHeight-r.height/2}return}
   if(q("#bSort")){sorter();return}if(q("#bAdd")){editor();return}
