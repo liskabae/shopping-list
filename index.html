@@ -234,7 +234,7 @@ async function loadFile(f){
   let d;try{d=JSON.parse(await f.text())}catch(e){}
   if(!d||!d.records||typeof d.records!=="object"){toast("This is not a shopping list file. Choose the one that ends in .json.");return}
   toast("Loading your list…");const ks=Object.keys(d.records).filter(k=>/^(trips|cats|items)\/[\w-]+$/.test(k));
-  try{for(const[k,u]of Object.entries(d.pics||{})){if(!/^[\w-]+$/.test(k)||!/^data:image\/(webp|png|jpeg);base64,/.test(u))continue;const[h,b]=u.split(","),n=Uint8Array.from(atob(b),c=>c.charCodeAt(0)),bl=new Blob([n],{type:h.slice(5,h.indexOf(";"))});await tx("readwrite",o=>o.put(bl,"img:"+k));IMG[k]=URL.createObjectURL(bl)}}catch(e){toast("The pictures could not be saved. Free some space on this phone and try again.");return}
+  try{for(const[k,u]of Object.entries(d.pics||{})){if(!/^[\w-]+$/.test(k)||!/^data:image\/(webp|png|jpeg);base64,/.test(u))continue;const[h,b]=u.split(","),n=Uint8Array.from(atob(b),c=>c.charCodeAt(0)),bl=new Blob([n],{type:h.slice(5,h.indexOf(";"))});await tx("readwrite",o=>o.put(bl,"img:"+k));IMG[k]=URL.createObjectURL(bl)}}catch(e){toast("The pictures could not be saved. Is this a private tab (dark address bar)? Open the page in a normal tab and try again.");return}
   for(const k of ks)pend[k]={...d.records[k],...(pend[k]||{})}; // what was changed on this phone stays
   await write();unsheet();const t=ks.find(k=>k.startsWith("trips/"));setTrip(t?t.slice(6):HOME);toast(say(ks.filter(k=>k.startsWith("items/")).length)+" loaded and saved on this phone.")}
 function setTrip(id){trip=id;picked.clear();tab="overview";keep();if(open)shut();draw();go("overview",0)}
