@@ -92,14 +92,14 @@ const SEED=[];
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const STAR='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.800l2.500 5.300 5.700.8-4.100 4 1 5.800L10 14.900l-5.100 2.800 1-5.800-4.100-4 5.700-.8z"/></svg>',BAG='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.500 6.500h13l.9 11.500H2.600z"/><path d="M6.700 9V5.300a3.300 3.300 0 0 1 6.600 0V9" fill="none"/></svg>',TICK='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.500l2.700 2.700L10 3.300"/></svg>';
-const KEY="souk-board-1";
+const KEY="shopping-list-1";
 let picked=new Set,remote={},pend={},sort="item",trip="home",edit=false,tab="overview",open=null,synced=false,db=null,assets=null,sample=null,busy=false,retry=0;
 // Everything lives in this browser's own storage (IndexedDB), so it works with no connection. Photos are kept beside the list, one record each.
 let idb=null;const IMG={};
 const tx=(mode,f)=>new Promise((ok,no)=>{const t=idb.transaction("kv",mode),q=f(t.objectStore("kv"));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)});
 async function restore(){
   let s=null;
-  try{idb=await new Promise((ok,no)=>{const q=indexedDB.open("souk",1);q.onupgradeneeded=()=>q.result.createObjectStore("kv");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);setTimeout(()=>no(new Error("slow")),4000)});
+  try{idb=await new Promise((ok,no)=>{const q=indexedDB.open("shopping-list",1);q.onupgradeneeded=()=>q.result.createObjectStore("kv");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);setTimeout(()=>no(new Error("slow")),4000)});
     s=await tx("readonly",o=>o.get("state"));const ks=await tx("readonly",o=>o.getAllKeys());for(const k of ks)if(String(k).startsWith("img:"))IMG[k.slice(4)]=URL.createObjectURL(await tx("readonly",o=>o.get(k)))}catch(e){idb=null}
   if(!s)try{s=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){}
   s=s||{};remote=s.remote||{};pend=s.pend||{};sort=s.sort||"item";trip=s.trip||trip}
@@ -194,7 +194,7 @@ function info(){const x=item(open);if(!x)return shut();const ns=notesOf(x),pr=ns
   const draft=["nP","nW","nT","nS"].map(i=>$("#"+i)?.value||"");
   $("#info").innerHTML=`<div class="ti"><h2>${esc(x.name)}</h2><span class="m">${priceOf(x)}</span></div><p class="sub">${esc([catName(x.cat),x.color,x.shape].filter(Boolean).join(", "))}</p>
   <div class="act"><button data-fav="${esc(x.id)}" aria-pressed="${!!x.fav}">${STAR}Favourite</button><button data-st="bought" aria-pressed="${x.status==="bought"}">Bought</button><button data-st="pass" aria-pressed="${x.status==="pass"}">Tinkering</button></div>
-  <h3>Notes and prices</h3>${ns.map(n=>`<div class="nt"><span class="m">${n.price!=null?esc(n.price+" "+cur()):""}</span><p>${esc(n.place||"")}${n.lat!=null?`${n.place?"<br>":""}<a href="https://maps.apple.com/?ll=${+n.lat},${+n.lng}&amp;q=Souk%20stall" target="_blank" rel="noopener">${esc(spot(n))}</a>`:""}${n.price!=null&&n.price===low?" <small>Lowest so far</small>":""}${n.text?`<small>${esc(n.text)}</small>`:""}</p><button data-dn="${n.i}" aria-label="Delete this note">×</button></div>`).join("")}
+  <h3>Notes and prices</h3>${ns.map(n=>`<div class="nt"><span class="m">${n.price!=null?esc(n.price+" "+cur()):""}</span><p>${esc(n.place||"")}${n.lat!=null?`${n.place?"<br>":""}<a href="https://maps.apple.com/?ll=${+n.lat},${+n.lng}&amp;q=Stall" target="_blank" rel="noopener">${esc(spot(n))}</a>`:""}${n.price!=null&&n.price===low?" <small>Lowest so far</small>":""}${n.text?`<small>${esc(n.text)}</small>`:""}</p><button data-dn="${n.i}" aria-label="Delete this note">×</button></div>`).join("")}
   <form id="nf" style="margin-top:${ns.length?10:0}px"><div class="two"><label>Price in ${esc(cur())}<input id="nP" inputmode="numeric" autocomplete="off"></label><label>Stall or place<select id="nS"><option value="name">Type a name</option><option value="here">My location now</option></select></label></div><label id="nWl">Name of the stall<input id="nW" autocomplete="off"></label><p class="msg" id="nL" hidden></p><label>Note<input id="nT" autocomplete="off"></label><button class="sec">Save note</button></form>`;
   if(info.last===open&&draft[3]){["nP","nW","nT","nS"].forEach((i,k)=>$("#"+i).value=draft[k]);place2()}else here=null;info.last=open}
 // ---- where am I ----
@@ -241,7 +241,7 @@ function tripForm(n){const t=n?{name:"",cur:"EUR"}:now();sheet(`<h2>${n?"New tri
 const LOAD='<label class="pri lf">Load my file<input type="file" id="lF"></label>';
 async function loadFile(f){
   let d;try{d=JSON.parse(await f.text())}catch(e){}
-  if(!d||d.souk!==1||typeof d.records!=="object"){toast("This is not a shopping list file. Choose the one that ends in .json.");return}
+  if(!d||!d.records||typeof d.records!=="object"){toast("This is not a shopping list file. Choose the one that ends in .json.");return}
   toast("Loading your list…");const ks=Object.keys(d.records).filter(k=>/^(trips|cats|items)\/[\w-]+$/.test(k));
   try{for(const[k,u]of Object.entries(d.pics||{})){if(!/^[\w-]+$/.test(k)||!/^data:image\/(webp|png|jpeg);base64,/.test(u))continue;const[h,b]=u.split(","),n=Uint8Array.from(atob(b),c=>c.charCodeAt(0)),bl=new Blob([n],{type:h.slice(5,h.indexOf(";"))});await tx("readwrite",o=>o.put(bl,"img:"+k));IMG[k]=URL.createObjectURL(bl)}}catch(e){toast("The pictures could not be saved. Free some space on this phone and try again.");return}
   for(const k of ks)pend[k]={...d.records[k],...(pend[k]||{})}; // what was changed on this phone stays
