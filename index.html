@@ -104,6 +104,10 @@ const tx=async(mode,f,opt)=>{for(let n=0;;n++)try{return await once(mode,f,opt,n
 // Pictures are stored as plain bytes.
 const stash=async(k,b)=>{const data=await b.arrayBuffer();return tx("readwrite",o=>o.put({type:b.type,data},"img:"+k))},unstash=v=>!v||v instanceof Blob?v:new Blob([v.data],{type:v.type});
 addEventListener("visibilitychange",()=>{if(!document.hidden&&idb)tx("readonly",o=>o.count()).catch(()=>{})});
+let isPriv=false;
+// Safari refuses to keep a picture file in a private tab, and only there.
+async function probe(){if(!idb||Object.keys(IMG).length)return;try{await once("readwrite",o=>o.put(new Blob(["1"]),"probe"));await once("readwrite",o=>o.delete("probe"))}catch(e){if(/did not/.test(e?.message||""))return;isPriv=true;draw()}}
+const PRIV='<div class="in empty"><h2 style="color:var(--ink);font-size:30px;margin-bottom:10px">This is a private tab</h2><p style="margin:0 0 14px;color:var(--ink)">Your list is not here, but it is not gone. It is saved in your normal tabs.</p><p style="margin:0;color:var(--ink)">Tap the two squares at the bottom right, switch from Private to your normal tabs, then tap the widget again.</p></div>';
 async function restore(){
   let s=null;
   try{idb=await openDb();
@@ -167,6 +171,7 @@ const im=(x,l)=>`<img ${l?`loading="${l}"`:""} class="${x.u?"u":""}" src="${esc(
 const tile=(x,t)=>`<div class="t ${x.status==="pass"&&t!=="tinkering"?"dim":""} ${picked.has(x.id)?"sel":""}"><button class="o" data-open="${esc(x.id)}" ${edit?`aria-pressed="${picked.has(x.id)}"`:""}><span class="pic">${im(x,"lazy")}</span><span class="nm">${esc(x.name)}</span></button><button class="bg ${x.status==="bought"?"on":""}" data-buy="${esc(x.id)}" aria-pressed="${x.status==="bought"}" aria-label="Bought: ${esc(x.name)}">${BAG}</button><span class="ck"><i>${TICK}</i></span><button class="bm ${x.fav?"on":""}" data-fav="${esc(x.id)}" aria-pressed="${!!x.fav}" aria-label="Favourite: ${esc(x.name)}">${STAR}</button></div>`;
 function pane(t){
   const it=items(),cs=cats();
+  if(isPriv&&!items().length)return PRIV;
   if(t==="overview"&&!it.length&&!cs.some(c=>c.id!=="other"))return`<div class="in empty"><h2 style="color:var(--ink);font-size:30px;margin-bottom:10px">Nothing here yet</h2><p style="margin:0 0 20px">Load your file, or start with your own categories.</p>${LOAD}<button class="sec" data-newcat style="margin-top:10px;color:var(--ink)">Add a category</button></div>`;
   if(t==="overview")return'<div class="in">'+cs.filter(c=>c.id!=="other"||it.some(x=>x.cat==="other")).map(c=>{const l=it.filter(x=>x.cat===c.id&&x.status!=="bought"),s=[...l.filter(x=>x.fav&&!x.status),...l.filter(x=>!x.fav&&!x.status)],pick=s.filter(x=>x.fav).slice(0,5);for(const i of PICK[c.id]||[]){const x=s.find(y=>y.id===i);if(x&&pick.length<5&&!pick.includes(x))pick.push(x)}for(const x of s)if(pick.length<5&&!pick.includes(x))pick.push(x);
     return`<div class="rw"><button class="row" data-go="${esc(c.id)}"><div><span class="serif">${esc(c.name)}</span><span class="m">${catPrice(c)}</span><span class="m">${num(l.length)}</span></div><div class="strip">${pick.map(x=>`${im(x)}`).join("")}</div></button>${c.id!=="other"?`<button class="pen" data-price="${esc(c.id)}" aria-label="Edit category: ${esc(c.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l1-4.2L16.2 4.6a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.7 18.5z M14.4 6.4l3.2 3.2"/></svg></button>`:""}</div>`}).join("")+`<button class="row" data-newcat><div><span class="serif">+ Add category</span></div></button></div>`;
@@ -240,6 +245,7 @@ function tripper(){const l=trips(),t=now();sheet(`<h2>Trips</h2>${l.map(x=>`<but
 function tripForm(n){const t=n?{name:"",cur:"EUR"}:now();sheet(`<h2>${n?"New trip":"Edit trip"}</h2><form id="tf" data-n="${n?1:""}"><label>Where to<input id="tN" autocomplete="off" value="${esc(t.name)}"></label><label>Currency<input id="tC" autocomplete="off" maxlength="5" value="${esc(t.cur)}"></label>${n?`<label>Categories${sel("tK",[["copy","Same as "+now().name+", without items or prices"],["none","Start empty"]],"copy")}</label>`:""}<p class="msg" id="tM"></p><button class="pri">${n?"Start trip":"Save"}</button>${!n&&trips().length>1?'<button type="button" class="sec" data-rt>Remove trip</button>':""}<button type="button" class="sec" data-x>Cancel</button></form>`)}
 const LOAD='<label class="pri lf">Load my file<input type="file" id="lF"></label>';
 async function loadFile(f){
+  if(isPriv&&!items().length){unsheet();toast("This is a private tab. Load your file in a normal tab, or it will be lost.");return}
   let d;try{d=JSON.parse(await f.text())}catch(e){}
   if(!d||!d.records||typeof d.records!=="object"){toast("This is not a shopping list file. Choose the one that ends in .json.");return}
   toast("Loading your list…");const ks=Object.keys(d.records).filter(k=>/^(trips|cats|items)\/[\w-]+$/.test(k));
@@ -363,7 +369,7 @@ const hash=()=>{const h=location.hash.slice(1);if(tabs().some(t=>t[0]===h)){if(o
 const F=["nP","nW","nT"];
 window.claude?.hot?.snapshot?.(()=>({tab,open,seq,d:F.map(i=>$("#"+i)?.value||"")}));
 const start=d=>{draw();if(d?.tab)go(d.tab,0);else hash();if(d?.open&&item(d.open)){show(d.open,d.seq);F.forEach((i,k)=>{if($("#"+i))$("#"+i).value=d.d?.[k]||""})}};
-restore().then(()=>{if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);connect()});
+restore().then(r=>{setTimeout(probe,0);return r}).then(()=>{if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);connect()});
 function connect(){if(!window.claude?.use)return;
   claude.use("assets").then(a=>{assets=a;flush()}).catch(()=>{});
   claude.use("sample").then(s=>sample=s).catch(()=>{});
